@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>晨间简报 · Morning Brief</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Noto+Serif+SC:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="page">
+
+  <header class="masthead">
+    <div class="masthead-left">
+      <svg class="logo" viewBox="0 0 40 40" fill="none" aria-label="Morning Brief" role="img">
+        <circle cx="20" cy="22" r="11" stroke="currentColor" stroke-width="2.4"/>
+        <path d="M2 27h36" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M20 4v5M8.7 9.3l3.5 3.5M31.3 9.3l-3.5 3.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <h1 class="title"><span class="zh">晨间简报</span><span class="en">Morning Brief</span></h1>
+        <p class="subtitle" id="subtitle">覆盖名单行情速览 · Coverage list at a glance</p>
+        <p class="refresh-line" id="refresh-line">每周一更新 · Updated weekly</p>
+      </div>
+    </div>
+    <div class="masthead-right">
+      <div class="date-block">
+        <div class="date-weekday" id="date-weekday">—</div>
+        <div class="date-full" id="date-full">—</div>
+      </div>
+      <div class="asof" id="asof">数据加载中 · Loading data</div>
+    </div>
+  </header>
+
+  <section class="kpis" id="kpis" aria-label="Summary"></section>
+
+  <section class="controls">
+    <div class="control-row">
+      <span class="label">排序 · Sort</span>
+      <div class="seg" id="sort-seg">
+        <button data-sort="week" class="active">周涨跌 <small>Week move</small></button>
+        <button data-sort="day">日涨跌 <small>Day move</small></button>
+        <button data-sort="earnings">财报临近 <small>Earnings</small></button>
+        <button data-sort="vshigh">距高点 <small>vs High</small></button>
+        <button data-sort="ret3m">三个月 <small>3‑Month</small></button>
+      </div>
+      <button class="dir-btn" id="dir-btn" title="切换升降序 · Toggle direction">↓ 降序 <small>Desc</small></button>
+      <div class="spacer"></div>
+      <label class="search"><input id="search" type="search" placeholder="搜索代码或公司 · Search ticker / name" autocomplete="off" /></label>
+      <button class="dir-btn" id="color-btn" title="涨跌配色 · Up/down colours">绿涨红跌 <small>US colours</small></button>
+    </div>
+    <div class="control-row chips" id="sector-chips"></div>
+  </section>
+
+  <div class="body-grid">
+    <section class="table-wrap">
+      <table class="brief-table" id="table">
+        <thead>
+          <tr>
+            <th class="col-name">名称 <small>Name</small></th>
+            <th class="num">价格 <small>Price</small></th>
+            <th class="num">周涨跌 <small>Week</small></th>
+            <th class="num">日涨跌 <small>Day</small></th>
+            <th class="col-spark">三个月 <small>3‑Month</small></th>
+            <th class="num">距52周高 <small>vs High</small></th>
+            <th class="col-earn">财报 <small>Earnings</small></th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden>没有匹配的公司 · No matches</div>
+    </section>
+
+    <aside class="spotlight" id="spotlight">
+      <div class="spot-empty">点击左侧任一公司查看详情<br /><span>Select a stock to see the spotlight</span></div>
+    </aside>
+  </div>
+
+  <footer class="foot">
+    <div class="foot-row">
+      <span id="foot-generated">—</span>
+      <span>股价 · Prices: Yahoo Finance；财报 · Earnings: Earnings Calendar, Perplexity Finance；新闻 · News: Perplexity Finance</span>
+    </div>
+    <details class="unlisted">
+      <summary>未上市 / 无行情的覆盖名单 · Unlisted & no‑quote coverage</summary>
+      <div id="unlisted"></div>
+    </details>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+name: daily
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 23 * * 0-4"   # 07:17 Beijing time, Monday to Friday (active only on the main branch)
+  push:
+    branches: [price-test]
+    paths: ["auto/**", ".github/workflows/daily.yml"]
+permissions:
+  contents: write
+  pages: write
+concurrency: daily
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unlock private inputs
+        env:
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$DATA_KEY" > "$RUNNER_TEMP/k.pem"
+          openssl cms -decrypt -binary -inform DER -in auto/private.enc -inkey "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/private.json"
+          rm "$RUNNER_TEMP/k.pem"
+      - name: Build page
+        run: mkdir "$RUNNER_TEMP/plain" && python3 auto/daily.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/plain/index.html"
+      - name: Lock page
+        env:
+          STATICRYPT_PASSWORD: ${{ secrets.BRIEF_PASSWORD }}
+        run: bash auto/lock.sh "$RUNNER_TEMP/plain/index.html" "$RUNNER_TEMP/locked"
+      - name: Save locked page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/locked/index.html" index.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -qm "Refresh $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q
+          if [ "$GITHUB_REF_NAME" = main ]; then gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent; fi
