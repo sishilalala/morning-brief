@@ -37,4 +37,3 @@ jobs:
           git add public/index.html
           git commit -qm "Refresh $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull -q --rebase && git push -q
-          if [ "$GITHUB_REF_NAME" = main ]; then gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent; fi
