@@ -16,5 +16,5 @@ jobs:
           STATICRYPT_PASSWORD: ${{ secrets.CALENDAR_PASSWORD }}
         run: |
           curl -sSf -o "$RUNNER_TEMP/index.html" https://raw.githubusercontent.com/sishilalala/earnings-calendar/main/index.html
-          cd "$RUNNER_TEMP" && npx -y staticrypt@3.5.4 index.html --decrypt -d open --config false > /dev/null 2>&1 || echo "decrypt command failed"
-          python3 "$GITHUB_WORKSPACE/auto/probe.py" open/index.html
+          bash auto/unlock.sh "$RUNNER_TEMP/index.html" "$RUNNER_TEMP/open"
+          python3 auto/probe.py "$RUNNER_TEMP/open/index.html"
