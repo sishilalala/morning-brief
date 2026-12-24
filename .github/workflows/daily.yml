@@ -21,10 +21,25 @@ jobs:
         run: |
           umask 077
           printf '%s\n' "$DATA_KEY" > "$RUNNER_TEMP/k.pem"
-          for f in private coverage; do openssl cms -decrypt -binary -inform DER -in auto/$f.enc -inkey "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/$f.json"; done
+          for f in private coverage gaps; do [ -f auto/$f.enc ] || continue; openssl cms -decrypt -binary -inform DER -in auto/$f.enc -inkey "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/$f.json"; done
           rm "$RUNNER_TEMP/k.pem"
+      - name: Open the earnings calendar
+        continue-on-error: true
+        env:
+          STATICRYPT_PASSWORD: ${{ secrets.CALENDAR_PASSWORD }}
+        run: |
+          curl -sSf --retry 3 -o "$RUNNER_TEMP/calendar.html" https://raw.githubusercontent.com/sishilalala/earnings-calendar/main/index.html
+          bash auto/unlock.sh "$RUNNER_TEMP/calendar.html" "$RUNNER_TEMP/open"
+      - name: Earnings dates
+        continue-on-error: true
+        env:
+          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
+        run: |
+          c="$RUNNER_TEMP/open/calendar.html"; [ -s "$c" ] || c=-
+          python3 auto/dates.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/coverage.json" "$c" "$RUNNER_TEMP/gaps.json" "$RUNNER_TEMP/dates.json"
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/gaps.json" -out auto/gaps.enc auto/mac/morning_brief_public.pem
       - name: Build page
-        run: mkdir "$RUNNER_TEMP/plain" && python3 auto/daily.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/plain/index.html"
+        run: mkdir "$RUNNER_TEMP/plain" && python3 auto/daily.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/plain/index.html" "$RUNNER_TEMP/dates.json"
       - name: Lock page
         env:
           STATICRYPT_PASSWORD: ${{ secrets.BRIEF_PASSWORD }}
@@ -34,6 +49,6 @@ jobs:
           mkdir -p public && cp "$RUNNER_TEMP/locked/index.html" public/index.html   # Cloudflare Pages publishes only public/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/index.html
+          git add public/index.html auto/gaps.enc
           git commit -qm "Refresh $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull -q --rebase && git push -q

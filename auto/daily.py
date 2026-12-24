@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Daily page build. The repository is public: this file prints counts only, never names.
-usage: daily.py private.json coverage.json out.html"""
+usage: daily.py private.json coverage.json out.html [dates.json]"""
 import collections, datetime as dt, html, json, pathlib, re, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -49,7 +49,7 @@ def universe(cov, priv):
     return list(seen.values())
 
 
-def build(priv, uni, quotes, now):
+def build(priv, uni, quotes, now, dates=None):
     at = dt.datetime.fromtimestamp(now, dt.timezone.utc)
     today = (at + dt.timedelta(hours=8)).date()
     start = today - dt.timedelta(days=95)
@@ -73,8 +73,11 @@ def build(priv, uni, quotes, now):
         b = [x for x in c if D(x[0]) <= D(c[-1][0]) - dt.timedelta(days=7)]
         if b: r["ret1w"] = (c[-1][1] / b[-1][1] - 1) * 100; r["wkFrom"] = b[-1][0]; r["wkTo"] = c[-1][0]
         r["sectors"] = u["sectors"]; r["subs"] = u["subs"]; r["shortName"] = u["name_hint"] or r["name"]
-        for k in ("nextEarnings", "earningsTime", "fiscalPeriod", "earningsEst", "news", "newsUpdated", "newsTakeaway"):
+        for k in ("news", "newsUpdated", "newsTakeaway"):
             if k in o: r[k] = o[k]
+        e = dates["items"].get(s, {}) if dates else o
+        for k in ("nextEarnings", "earningsTime", "fiscalPeriod", "earningsEst"):
+            if e.get(k) is not None: r[k] = e[k]
         if o.get("shares"): r["marketCap"] = o["shares"] * q["price"]    # last known share count x latest price
         if (today - D(q["day"])).days > STALE_DAYS:
             r["staleSince"] = q["day"]; stale.append(f"{label} (last {q['day']})")
@@ -87,7 +90,7 @@ def build(priv, uni, quotes, now):
             else: r["daysToEarnings"] = n
         rows.append(r)
     return {"generatedAt": at.isoformat(timespec="seconds"), "asOfDate": str(today), "historyWindow": [str(start), str(today)], "sectors": priv["sectors"],
-            "unlisted": priv["unlisted"], "missing": missing, "stale": stale, "rows": rows, "analystAsOf": priv["newsAsOf"], "calendarAsOf": priv["calendarAsOf"]}
+            "unlisted": priv["unlisted"], "missing": missing, "stale": stale, "rows": rows, "analystAsOf": priv["newsAsOf"], "calendarAsOf": dates["asOf"] if dates else priv["calendarAsOf"]}
 
 
 def page(data):
@@ -113,7 +116,8 @@ def main():
     ok = len(names) - sum(errors.values())
     print(f"prices: {ok} of {len(names)}; errors {dict(errors)}")
     if ok < MIN_OK * len(names): sys.exit("too few prices: keeping the previous page")
-    data = build(priv, uni, quotes, now)
+    dates = json.loads(pathlib.Path(sys.argv[4]).read_text(encoding="utf-8")) if len(sys.argv) > 4 and pathlib.Path(sys.argv[4]).exists() else None
+    data = build(priv, uni, quotes, now, dates)
     pathlib.Path(sys.argv[3]).write_text(page(data), encoding="utf-8")
     print(f"rows {len(data['rows'])}, missing {len(data['missing'])}, stale {len(data['stale'])}")
 
