@@ -8,7 +8,6 @@ on:
     paths: ["auto/**", ".github/workflows/daily.yml"]
 permissions:
   contents: write
-  pages: write
 concurrency: daily
 jobs:
   build:
@@ -31,13 +30,11 @@ jobs:
           STATICRYPT_PASSWORD: ${{ secrets.BRIEF_PASSWORD }}
         run: bash auto/lock.sh "$RUNNER_TEMP/plain/index.html" "$RUNNER_TEMP/locked"
       - name: Save locked page
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          cp "$RUNNER_TEMP/locked/index.html" index.html
+          mkdir -p public && cp "$RUNNER_TEMP/locked/index.html" public/index.html   # Cloudflare Pages publishes only public/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html
+          git add public/index.html
           git commit -qm "Refresh $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull -q --rebase && git push -q
           if [ "$GITHUB_REF_NAME" = main ]; then gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent; fi
