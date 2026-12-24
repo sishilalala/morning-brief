@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Daily page build. The repository is public: this file prints counts only, never names.
-usage: daily.py private.json out.html"""
-import collections, datetime as dt, json, pathlib, re, sys, time, urllib.parse, urllib.request
+usage: daily.py private.json coverage.json out.html"""
+import collections, datetime as dt, html, json, pathlib, re, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 SITE = pathlib.Path(__file__).resolve().parent / "site"
@@ -30,12 +30,31 @@ def fetch(t):
     return t, {"error": err}
 
 
-def build(priv, quotes, now):
+def universe(cov, priv):
+    """Coverage list, straight from the coverage JSON; names and sub-headings come from the private file."""
+    head = {v["en"]: k for k, v in priv["sectors"].items()}; head["Cloud"] = "cloud"
+    seen, sec, sub = {}, None, None
+    for c in cov["columns"]:
+        for e in c["elements"]:
+            k = e["type"].split()[0]; t = html.unescape(e.get("text", "")).strip()
+            if k == "hd": sec = head.get(t); sub = t
+            elif k in ("sb", "cat"): sub = priv["subs"].get(t, t)
+            for s in e.get("tickers", []):
+                if not sec: raise ValueError("ticker under an unknown sector heading")
+                b = "Semis" if t.startswith("Semis") else "Cloud Providers" if sec == "cloud" else sub
+                u = seen.setdefault(s, {"symbol": s, "name_hint": priv["names"].get(s), "sectors": [], "subs": []})
+                if sec not in u["sectors"]: u["sectors"].append(sec)
+                if b not in u["subs"]: u["subs"].append(b)
+    for u in seen.values(): u["sectors"].sort(key=lambda k: k == "cloud")
+    return list(seen.values())
+
+
+def build(priv, uni, quotes, now):
     at = dt.datetime.fromtimestamp(now, dt.timezone.utc)
     today = (at + dt.timedelta(hours=8)).date()
     start = today - dt.timedelta(days=95)
     rows, missing, stale = [], [], []
-    for u in priv["universe"]:
+    for u in uni:
         s = u["symbol"]; q = quotes.get(s) or {"error": "not fetched"}; o = priv["base"].get(s, {})
         label = f"{s} · {u['name_hint'] or o.get('name') or s}"
         if "error" in q:
@@ -73,27 +92,29 @@ def build(priv, quotes, now):
 
 def page(data):
     read = lambda n: (SITE / n).read_text(encoding="utf-8")
-    html, js = read("index.html"), read("app.js")
-    html = html.replace('href="favicon.svg"', 'href="data:image/svg+xml,' + urllib.parse.quote(read("favicon.svg")) + '"')
-    html = html.replace('<link rel="stylesheet" href="styles.css" />', "<style>\n" + read("styles.css") + "\n</style>")
+    out, js = read("index.html"), read("app.js")
+    out = out.replace('href="favicon.svg"', 'href="data:image/svg+xml,' + urllib.parse.quote(read("favicon.svg")) + '"')
+    out = out.replace('<link rel="stylesheet" href="styles.css" />', "<style>\n" + read("styles.css") + "\n</style>")
     js, n = re.subn(r"fetch\('data\.json\?v=' \+ Date\.now\(\)\)\.then\(r => r\.json\(\)\)\.then\(d => \{", "Promise.resolve(window.__DATA__).then(d => {", js)
     tag = '<script src="app.js"></script>'
-    assert n == 1 and tag in html
+    assert n == 1 and tag in out
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    return html.replace(tag, "<script>window.__DATA__ = " + blob + ";</script>\n<script>\n" + js + "\n</script>")
+    return out.replace(tag, "<script>window.__DATA__ = " + blob + ";</script>\n<script>\n" + js + "\n</script>")
 
 
 def main():
     priv = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-    names = [u["symbol"] for u in priv["universe"]]
+    uni = universe(json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")), priv)
+    names = [u["symbol"] for u in uni]
+    if len(names) < 100: sys.exit("coverage list looks incomplete: keeping the previous page")
     now = time.time()
     with ThreadPoolExecutor(3) as ex: quotes = dict(ex.map(fetch, names))
     errors = collections.Counter(q["error"] for q in quotes.values() if "error" in q)
     ok = len(names) - sum(errors.values())
     print(f"prices: {ok} of {len(names)}; errors {dict(errors)}")
     if ok < MIN_OK * len(names): sys.exit("too few prices: keeping the previous page")
-    data = build(priv, quotes, now)
-    pathlib.Path(sys.argv[2]).write_text(page(data), encoding="utf-8")
+    data = build(priv, uni, quotes, now)
+    pathlib.Path(sys.argv[3]).write_text(page(data), encoding="utf-8")
     print(f"rows {len(data['rows'])}, missing {len(data['missing'])}, stale {len(data['stale'])}")
 
 
