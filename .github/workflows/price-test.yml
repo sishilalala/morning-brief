@@ -1,0 +1,15 @@
+name: price-test
+on:
+  push:
+    branches: [price-test]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 price_test.py
+        env:
+          COVERAGE_TICKERS: ${{ secrets.COVERAGE_TICKERS }}
