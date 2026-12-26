@@ -1,0 +1,19 @@
+name: calendar-probe
+on:
+  push:
+    branches: [price-test]
+    paths: [".github/workflows/calendar-probe.yml", "auto/probe.py"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          STATICRYPT_PASSWORD: ${{ secrets.CALENDAR_PASSWORD }}
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/calendar.html" https://sshi-ec.pages.dev/
+          bash auto/unlock.sh "$RUNNER_TEMP/calendar.html" "$RUNNER_TEMP/open"
+          python3 auto/probe.py "$RUNNER_TEMP/open/calendar.html"
