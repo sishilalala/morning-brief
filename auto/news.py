@@ -18,12 +18,15 @@ PACE = [threading.Lock(), 0.0]      # the account allows one request a second
 D = dt.date.fromisoformat
 
 
+def flags(r):
+    """Every threshold the company passes, for the labels on the page."""
+    d, w, big = r.get("changePct"), r.get("ret1w"), (r.get("mcapUsd") or 0) >= LARGE_CAP
+    return (["day"] if d is not None and abs(d) >= (DAY_LARGE if big else DAY) else []) + (["week"] if w is not None and abs(w) >= WEEK else [])
+
+
 def why(r):
     """The move that makes a company a big mover, or None."""
-    d, w, big = r.get("changePct"), r.get("ret1w"), (r.get("mcapUsd") or 0) >= LARGE_CAP
-    if d is not None and (abs(d) >= DAY or (big and abs(d) >= DAY_LARGE)): return "day"
-    if w is not None and abs(w) >= WEEK: return "week"
-    return None
+    return (flags(r) or [None])[0]
 
 
 def ask(r, kind, today, model=None):
@@ -84,7 +87,7 @@ def update(rows, store, base, today):
     for r in rows:
         s, c = r["symbol"], co.get(r["symbol"], {})
         k = None if r.get("staleSince") else why(r); day = r["histDates"][1]
-        r["mover"] = k
+        r["mover"] = k; r["moves"] = [] if r.get("staleSince") else flags(r)
         fresh = c.get("moveDay") == day if k == "day" else bool(c.get("moveDay")) and (D(day) - D(c["moveDay"])).days < 5
         if k and not fresh: jobs.append((r, k))
         elif (weekly or not c.get("asked")) and not r.get("staleSince"): jobs.append((r, "weekly"))

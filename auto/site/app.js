@@ -1,6 +1,6 @@
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
-  const state = { data: null, sort: 'week', desc: true, sector: 'all', q: '', selected: null };
+  const state = { data: null, sort: 'week', desc: true, sectors: new Set(), movers: false, q: '', selected: null };
 
   const SORT_DEFAULT_DESC = { day: true, earnings: false, vshigh: true, ret3m: true };
   const ZH_WEEK = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
@@ -51,9 +51,20 @@
   }
 
   // ---------- data ----------
+  const isMover = r => (r.moves || []).length > 0;
+  const moveTags = r => (r.moves || []).map(k => { const v = k === 'day' ? r.changePct : r.ret1w; return `<span class="move-tag ${v >= 0 ? 'up' : 'down'}">${k === 'day' ? '单日' : '一周'}${v >= 0 ? '大涨' : '大跌'}</span>`; }).join('');
+  const PREF = 'morning-brief-filter';
+  function saveFilter() { try { localStorage.setItem(PREF, JSON.stringify({ sectors: [...state.sectors], movers: state.movers })); } catch (e) { /* storage is optional */ } }
+  function loadFilter() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PREF) || '{}');
+      state.sectors = new Set((p.sectors || []).filter(k => state.data.sectors[k])); state.movers = p.movers === true;
+    } catch (e) { /* start with everything */ }
+  }
   function filtered() {
     const rows = state.data.rows.filter(r => {
-      if (!state.q && state.sector !== 'all' && !r.sectors.includes(state.sector)) return false;
+      if (!state.q && state.sectors.size && !r.sectors.some(s => state.sectors.has(s))) return false;
+      if (!state.q && state.movers && !isMover(r)) return false;
       if (state.q) {
         const q = state.q.toLowerCase();
         if (!(r.symbol.toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q) || (r.shortName || '').toLowerCase().includes(q) || r.subs.some(s => s.toLowerCase().includes(q)))) return false;
@@ -102,16 +113,16 @@
     const withChg = rows.filter(r => r.changePct != null);
     const up = withChg.filter(r => r.changePct > 0).length, down = withChg.filter(r => r.changePct < 0).length;
     const withWk = rows.filter(r => r.ret1w != null);
-    const best = withWk.slice().sort((a, b) => b.ret1w - a.ret1w)[0];
-    const worst = withWk.slice().sort((a, b) => a.ret1w - b.ret1w)[0];
+    const best = withWk.filter(r => r.ret1w > 0).sort((a, b) => b.ret1w - a.ret1w)[0];
+    const worst = withWk.filter(r => r.ret1w < 0).sort((a, b) => a.ret1w - b.ret1w)[0];
     const wk = r => r.wkFrom && r.wkTo ? ` · ${r.wkFrom.slice(5).replace('-', '/')}–${r.wkTo.slice(5).replace('-', '/')}` : '';
     const soon = rows.filter(r => r.daysToEarnings != null && r.daysToEarnings >= 0 && r.daysToEarnings <= 7).sort((a, b) => a.daysToEarnings - b.daysToEarnings);
-    const scopeZh = state.sector === 'all' ? '全部覆盖' : state.data.sectors[state.sector].zh;
+    const scopeZh = state.q ? '搜索结果' : (state.sectors.size === 0 ? '全部覆盖' : state.sectors.size <= 2 ? [...state.sectors].map(k => state.data.sectors[k].zh).join(' + ') : `已选 ${state.sectors.size} 个板块`) + (state.movers ? ' · 大涨大跌' : '');
     const kpi = (label, value, sub, c = '') => `<div class="kpi"><div class="k-label">${label}</div><div class="k-value ${c}">${value}</div><div class="k-sub">${sub}</div></div>`;
     $('#kpis').innerHTML = [
       kpi('涨跌家数 · Breadth', `<span class="up">${up}</span> <span class="muted" style="font-size:18px">/</span> <span class="down">${down}</span>`, `${scopeZh} · ${withChg.length} 家有报价 · quoted`),
-      best ? kpi('一周最大涨幅 · Top gainer (1W)', `${esc(best.symbol)} ${fmtPct(best.ret1w)}`, esc(best.shortName) + wk(best), 'up') : kpi('一周最大涨幅 · Top gainer (1W)', '—', ''),
-      worst ? kpi('一周最大跌幅 · Top loser (1W)', `${esc(worst.symbol)} ${fmtPct(worst.ret1w)}`, esc(worst.shortName) + wk(worst), 'down') : kpi('一周最大跌幅 · Top loser (1W)', '—', ''),
+      best ? kpi('一周最大涨幅 · Top gainer (1W)', `${esc(best.symbol)} ${fmtPct(best.ret1w)}`, esc(best.shortName) + wk(best), 'up') : kpi('一周最大涨幅 · Top gainer (1W)', '—', '没有上涨的公司 · none up'),
+      worst ? kpi('一周最大跌幅 · Top loser (1W)', `${esc(worst.symbol)} ${fmtPct(worst.ret1w)}`, esc(worst.shortName) + wk(worst), 'down') : kpi('一周最大跌幅 · Top loser (1W)', '—', '没有下跌的公司 · none down'),
       kpi('一周内财报 · Earnings ≤7d', String(soon.length), soon.length ? soon.slice(0, 4).map(r => r.symbol).join(', ') + (soon.length > 4 ? ` +${soon.length - 4}` : '') : '未来 7 天无财报 · none scheduled'),
     ].join('');
   }
@@ -119,10 +130,14 @@
   // ---------- render: chips ----------
   function renderChips() {
     const d = state.data;
-    const counts = { all: d.rows.length };
-    for (const r of d.rows) for (const s of r.sectors) counts[s] = (counts[s] || 0) + 1;
-    const chip = (k, zh, en) => `<button class="chip ${state.sector === k ? 'active' : ''}" data-sector="${k}">${zh} <span style="opacity:.7">${en}</span><small>${counts[k] || 0}</small></button>`;
-    $('#sector-chips').innerHTML = chip('all', '全部', 'All') + Object.entries(d.sectors).map(([k, v]) => chip(k, v.zh, v.en)).join('');
+    const pool = state.movers ? d.rows.filter(isMover) : d.rows, counts = { all: pool.length };
+    for (const r of pool) for (const s of r.sectors) counts[s] = (counts[s] || 0) + 1;
+    const on = k => k === 'all' ? state.sectors.size === 0 : state.sectors.has(k);
+    const chip = (k, zh, en) => `<button class="chip ${on(k) ? 'active' : ''}" data-sector="${k}" aria-pressed="${on(k)}">${zh} <span style="opacity:.7">${en}</span><small>${counts[k] || 0}</small></button>`;
+    $('#sector-chips').innerHTML = chip('all', '全部', 'All') + Object.entries(d.sectors).map(([k, v]) => chip(k, v.zh, v.en)).join('') + '<span class="chip-hint">可多选 · Pick several</span>';
+    const n = d.rows.filter(r => isMover(r) && (!state.sectors.size || r.sectors.some(s => state.sectors.has(s)))).length;
+    $('#mover-btn').innerHTML = `只看大涨大跌 (${n}) <small>Big movers</small>`;
+    $('#mover-btn').classList.toggle('active', state.movers); $('#mover-btn').setAttribute('aria-pressed', state.movers);
   }
 
   // ---------- render: table ----------
@@ -131,9 +146,9 @@
     $('#empty').hidden = rows.length > 0;
     tb.innerHTML = rows.map(r => {
       const earnCls = r.daysToEarnings != null && r.daysToEarnings <= 7 && r.daysToEarnings >= 0 ? 'earn-soon' : '';
-      const sectorTag = state.sector === 'all' ? `<span class="sec-tag">${esc(state.data.sectors[r.sectors[0]].en)}</span>` : '';
+      const sectorTag = state.sectors.size !== 1 ? `<span class="sec-tag">${esc(state.data.sectors[r.sectors[0]].en)}</span>` : '';
       return `<tr data-sym="${esc(r.symbol)}" class="${state.selected === r.symbol ? 'selected' : ''}">
-        <td class="col-name"><div class="tk">${esc(r.symbol)}<span class="cur">${esc(r.currency || '')}</span>${sectorTag}</div><div class="nm">${esc(r.shortName !== r.symbol ? r.shortName : r.name)}</div></td>
+        <td class="col-name"><div class="tk">${esc(r.symbol)}<span class="cur">${esc(r.currency || '')}</span>${sectorTag}${moveTags(r)}</div><div class="nm">${esc(r.shortName !== r.symbol ? r.shortName : r.name)}</div></td>
         <td class="num"><div class="price">${fmtPrice(r.price, r.currency)}</div><div class="earn-sub">${r.staleSince ? `<span class="stale-tag" title="行情源自该日起未再更新，可能已退市、更名或转板 · The data feed has not updated this quote since that date (delisted, renamed or moved)">停更 · stale ${esc(r.staleSince.slice(2))}</span>` : r.marketStatus === 'open' ? '交易中 · live' : r.marketStatus === 'pre_market' ? '盘前 · pre' : r.marketStatus === 'after_hours' ? '盘后 · post' : '收盘 · close'}</div></td>
         <td class="num"><span class="pill ${cls(r.ret1w)}">${fmtPct(r.ret1w)}</span></td>
         <td class="num"><span class="delta ${cls(r.changePct)}">${fmtPct(r.changePct)}</span></td>
@@ -210,7 +225,12 @@
     render();
   });
   $('#dir-btn').addEventListener('click', () => { state.desc = !state.desc; render(); });
-  $('#sector-chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; state.sector = b.dataset.sector; state.selected = null; render(); });
+  $('#sector-chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return;
+    const k = b.dataset.sector;
+    if (k === 'all') state.sectors.clear(); else if (!state.sectors.delete(k)) state.sectors.add(k);
+    if (state.sectors.size === Object.keys(state.data.sectors).length) state.sectors.clear();
+    state.selected = null; saveFilter(); render(); });
+  $('#mover-btn').addEventListener('click', () => { state.movers = !state.movers; state.selected = null; saveFilter(); render(); });
   $('#search').addEventListener('input', e => { state.q = e.target.value.trim(); render(); });
   $('#tbody').addEventListener('click', e => { const tr = e.target.closest('tr'); if (!tr) return; state.selected = tr.dataset.sym; renderTable(filtered()); renderSpotlight(); history.replaceState(null, '', '#' + state.selected); if (window.innerWidth <= 1080) $('#spotlight').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $('#color-btn').addEventListener('click', () => {
@@ -220,7 +240,7 @@
 
   // ---------- boot ----------
   fetch('data.json?v=' + Date.now()).then(r => r.json()).then(d => {
-    state.data = d;
+    state.data = d; loadFilter();
     const h = decodeURIComponent(location.hash.slice(1));
     if (h && d.rows.some(r => r.symbol === h)) state.selected = h;
     renderHeader(); renderUnlisted(); render();
