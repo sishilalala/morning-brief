@@ -43,10 +43,11 @@ jobs:
           PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
           NEWS_LIMIT: "12"
         run: |
+          export NEWS_DEBUG="$RUNNER_TEMP/debug.json"
           mkdir "$RUNNER_TEMP/plain"
           python3 auto/daily.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/plain/index.html" "$RUNNER_TEMP/dates.json" "$RUNNER_TEMP/news.json"
           openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/news.json" -out auto/news.enc auto/mac/morning_brief_public.pem
-          if [ -f auto/qa.pem ]; then openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/plain/index.html" -out auto/qa.enc auto/qa.pem; fi
+          if [ -f auto/qa.pem ]; then openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/plain/index.html" -out auto/qa.enc auto/qa.pem; openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/debug.json" -out auto/qadebug.enc auto/qa.pem; fi
       - name: Lock page
         env:
           STATICRYPT_PASSWORD: ${{ secrets.BRIEF_PASSWORD }}

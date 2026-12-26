@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Public news for the page. Big movers are looked up on the day; everyone else once a week.
 Sends only the ticker, the public company name and the public price move. Prints counts and cost only."""
-import datetime as dt, json, os, re, threading, urllib.request
+import datetime as dt, json, os, re, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 MODEL = "perplexity/glm-5.3-flash"
@@ -11,6 +11,7 @@ TAGS = ("财报", "业务", "监管", "分析师", "宏观", "交易", "其他")
 JUNK = ["-robinhood.com", "-tickernerd.com", "-coincodex.com", "-walletinvestor.com", "-macrotrends.net", "-newsnow.com", "-newsnow.co.uk",
         "-reddit.com", "-x.com", "-twitter.com", "-facebook.com", "-youtube.com", "-tickeron.com", "-stockanalysis.com"]
 D = dt.date.fromisoformat
+DEBUG = []                      # trial only: saved encrypted, never printed
 
 
 def why(r):
@@ -38,7 +39,14 @@ Reply with only this JSON: {{"reason": string or null, "reason_url": url of its 
                        "filters": {"search_after_date_filter": since.strftime("%m/%d/%Y"), "search_domain_filter": JUNK}}]}
     q = urllib.request.Request("https://api.perplexity.ai/v1/agent", data=json.dumps(body).encode(),
                                headers={"Authorization": "Bearer " + os.environ["PERPLEXITY_API_KEY"], "Content-Type": "application/json"})
-    with urllib.request.urlopen(q, timeout=180) as f: x = json.load(f)
+    for n in range(5):                                  # the account's rate limit is low: wait as told, then try again
+        try:
+            with urllib.request.urlopen(q, timeout=180) as f: x = json.load(f)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or n == 4: raise
+            time.sleep(min(60, float(e.headers.get("Retry-After") or 0) or 8 * 2 ** n))
+    DEBUG.append({"s": r["symbol"], "k": kind, "x": x})
     cost = ((x.get("usage") or {}).get("cost") or {}).get("total_cost") or 0
     found = {i["url"]: i for o in x.get("output", []) if o.get("type") == "search_results" for i in o.get("results", []) if i.get("url")}
     text = " ".join(c.get("text", "") for o in x.get("output", []) if o.get("type") == "message" for c in o.get("content", []))
@@ -93,9 +101,10 @@ def update(rows, store, base, today):
             e["asked"] = str(today)
             if k != "weekly": e.update(moveDay=r["histDates"][1], moveKind=k, reason=a["reason"])
     if os.environ.get("PERPLEXITY_API_KEY") and jobs:
-        with ThreadPoolExecutor(4) as ex: list(ex.map(one, jobs))
+        with ThreadPoolExecutor(2) as ex: list(ex.map(one, jobs))
         done = n["weekly"] + n["day"] + n["week"]
         if weekly and not limit and done >= 0.8 * len(jobs): store["weekly"] = str(today)
+    if os.environ.get("NEWS_DEBUG"): open(os.environ["NEWS_DEBUG"], "w").write(json.dumps(DEBUG))
     print(f"news: movers {sum(bool(r.get('mover')) for r in rows)}, lookups {n}, failed {failed}, cost ${spent[0]:.4f}, weekly as of {store.get('weekly')}")
     for r in rows:
         c, b = co.get(r["symbol"], {}), base.get(r["symbol"], {})
