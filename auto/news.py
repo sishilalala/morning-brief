@@ -4,12 +4,15 @@ Sends only the ticker, the public company name and the public price move. Prints
 import datetime as dt, json, os, re, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-MODEL = "perplexity/glm-5.3-flash"
+MODELS = (os.environ.get("NEWS_MODEL") or "perplexity/glm-5.3-flash").split(",")
 DAY, WEEK, DAY_LARGE, LARGE_CAP = 5.0, 10.0, 3.0, 200e9        # percent, percent, percent, US$
 MAX_MOVERS, MAX_COST = 60, float(os.environ.get("NEWS_MAX_COST") or 1.5)
 TAGS = ("财报", "业务", "监管", "分析师", "宏观", "交易", "其他")
 JUNK = ["-robinhood.com", "-tickernerd.com", "-coincodex.com", "-walletinvestor.com", "-macrotrends.net", "-newsnow.com", "-newsnow.co.uk",
-        "-reddit.com", "-x.com", "-twitter.com", "-facebook.com", "-youtube.com", "-tickeron.com", "-stockanalysis.com"]
+        "-reddit.com", "-x.com", "-twitter.com", "-facebook.com", "-youtube.com", "-tickeron.com", "-stockanalysis.com", "-morfit.com", "-edgetick.com", "-gurufocus.com",
+        "-usmarketstoday.com", "-bstockb.com", "-stocktradersdaily.com", "-modfn.com", "-quantisnow.com", "-fastgraphs.com", "-worldattention.com",
+        "-24topnews.com", "-tokenheart.ai", "-callisto.ventures", "-marketbeat.com", "-wallsti.com", "-quiverquant.com", "-zacks.com", "-simplywall.st"]
+PACE = [threading.Lock(), 0.0]      # the account allows one request a second
 D = dt.date.fromisoformat
 DEBUG = []                      # trial only: saved encrypted, never printed
 
@@ -22,7 +25,7 @@ def why(r):
     return None
 
 
-def ask(r, kind, today):
+def ask(r, kind, today, model=None):
     back = {"day": 4, "week": 9, "weekly": 8}[kind]
     since = today - dt.timedelta(days=back)
     move = {"day": f"Its share price moved {r.get('changePct') or 0:+.1f}% in the latest session ({r['histDates'][1]}).",
@@ -30,23 +33,26 @@ def ask(r, kind, today):
     goal = ("Search for why the share price moved, then for other material news." if kind != "weekly" else "Search for material news from the past week.")
     prompt = f"""Company: {r['shortName']} (ticker {r['symbol']}). Today is {today}. {move}
 {goal} Prefer company announcements, filings, Reuters, WSJ, Bloomberg, CNBC, FT and major local financial press over stock-commentary sites.
-Rules: use only the search results. Only news about this company, or a sector or macro event a source ties to this company. Ignore pages dated before {since}, price-prediction pages and automatic stock-summary pages.
+Rules: use only the search results. Only news about this company, or a sector or macro event a source ties to this company. Ignore pages dated before {since}, price-prediction pages and automatic stock-summary pages and pages that only list average price targets or ratings.
 Never guess a cause: fill "reason" only if a source says the news drove the share price or it is clearly dated company news that a source links to the move; otherwise null.
 Write in plain Simplified Chinese in your own words, never copying sentences; keep company names, tickers, guidance, consensus, Y/Y in English; one sentence each, at most 60 characters.
 Reply with only this JSON: {{"reason": string or null, "reason_url": url of its source or null, "items": [{{"url": exact url from the search results, "tag": one of {'/'.join(TAGS)}, "zh": sentence}}]}} with at most {5 if kind != 'weekly' else 3} items, most important first, empty list if nothing material."""
-    body = {"model": MODEL, "input": prompt, "max_output_tokens": 3000,
+    body = {"model": model or MODELS[0], "input": prompt, "max_output_tokens": 8000, "reasoning": {"effort": "low"},
             "tools": [{"type": "web_search", "search_type": "fast", "max_results": 10,
                        "filters": {"search_after_date_filter": since.strftime("%m/%d/%Y"), "search_domain_filter": JUNK}}]}
     q = urllib.request.Request("https://api.perplexity.ai/v1/agent", data=json.dumps(body).encode(),
                                headers={"Authorization": "Bearer " + os.environ["PERPLEXITY_API_KEY"], "Content-Type": "application/json"})
     for n in range(5):                                  # the account's rate limit is low: wait as told, then try again
+        with PACE[0]:
+            time.sleep(max(0, PACE[1] + 1.2 - time.time())); PACE[1] = time.time()
+        t0 = time.time()
         try:
             with urllib.request.urlopen(q, timeout=180) as f: x = json.load(f)
             break
         except urllib.error.HTTPError as e:
             if e.code != 429 or n == 4: raise
             time.sleep(min(60, float(e.headers.get("Retry-After") or 0) or 8 * 2 ** n))
-    DEBUG.append({"s": r["symbol"], "k": kind, "x": x})
+    DEBUG.append({"s": r["symbol"], "k": kind, "x": x, "sec": round(time.time() - t0, 1), "try": n})
     cost = ((x.get("usage") or {}).get("cost") or {}).get("total_cost") or 0
     found = {i["url"]: i for o in x.get("output", []) if o.get("type") == "search_results" for i in o.get("results", []) if i.get("url")}
     text = " ".join(c.get("text", "") for o in x.get("output", []) if o.get("type") == "message" for c in o.get("content", []))
@@ -87,7 +93,7 @@ def update(rows, store, base, today):
     def one(j):
         r, k = j
         if spent[0] >= MAX_COST or failed.get("stop"): n["skipped"] += 1; return
-        try: a, c = ask(r, k, today)
+        try: a, c = ask(r, k, today, MODELS[jobs.index(j) % len(MODELS)])
         except Exception as e:
             e = "HTTP %s" % e.code if hasattr(e, "code") else type(e).__name__
             with lock:
@@ -101,7 +107,7 @@ def update(rows, store, base, today):
             e["asked"] = str(today)
             if k != "weekly": e.update(moveDay=r["histDates"][1], moveKind=k, reason=a["reason"])
     if os.environ.get("PERPLEXITY_API_KEY") and jobs:
-        with ThreadPoolExecutor(2) as ex: list(ex.map(one, jobs))
+        with ThreadPoolExecutor(6) as ex: list(ex.map(one, jobs))
         done = n["weekly"] + n["day"] + n["week"]
         if weekly and not limit and done >= 0.8 * len(jobs): store["weekly"] = str(today)
     if os.environ.get("NEWS_DEBUG"): open(os.environ["NEWS_DEBUG"], "w").write(json.dumps(DEBUG))
