@@ -80,7 +80,7 @@
     const t = gen.toLocaleString('en-GB', { timeZone: 'Asia/Singapore', hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' });
     $('#asof').textContent = `数据快照 · Snapshot ${t} (SGT) · ${d.rows.length} 家公司 companies`;
     const zd = x => { const t = new Date(x + 'T00:00:00'); return `${t.getMonth() + 1}月${t.getDate()}日`; }, ed = x => { const t = new Date(x + 'T00:00:00'); return `${EN_MON[t.getMonth()].slice(0, 3)} ${t.getDate()}`; };
-    $('#refresh-line').textContent = `股价每个工作日早上自动更新 · 财报日历截至 ${zd(d.calendarAsOf)}，新闻截至 ${zd(d.analystAsOf)} · Prices refresh weekday mornings; calendar as of ${ed(d.calendarAsOf)}, news as of ${ed(d.analystAsOf)}`;
+    $('#refresh-line').textContent = `股价每个工作日早上自动更新 · 财报日历截至 ${zd(d.calendarAsOf)}，新闻每周一全部更新（上次 ${zd(d.analystAsOf)}），大涨大跌的公司当天更新 · Prices refresh weekday mornings; calendar as of ${ed(d.calendarAsOf)}, news refreshed weekly (last ${ed(d.analystAsOf)}), big movers daily`;
     $('#foot-generated').textContent = `生成于 · Generated ${gen.toLocaleString('en-GB', { timeZone: 'Asia/Singapore', dateStyle: 'medium', timeStyle: 'short' })} SGT`;
   }
 
@@ -142,8 +142,10 @@
     const tags = r.sectors.map((s, i) => { const sec = state.data.sectors[s]; const sub = r.subs[i] && r.subs[i] !== sec.en ? ` · ${esc(r.subs[i])}` : ''; return `<span class="sec-tag">${esc(sec.zh)} ${esc(sec.en)}${sub}</span>`; }).join('');
 
     const mkt = r.symbol.includes('.') ? r.symbol.split('.').pop() : 'US';
-    const newsEligible = ['US','HK','SS','SZ','T','KS','KQ'].includes(mkt);
-    const newsSec = (r.news || []).length ? `<div class="spot-sec news-sec"><h3><span>近期动态 · 驱动因素</span><span>What moved it</span></h3>${r.newsTakeaway ? `<p class="n-take">${esc(r.newsTakeaway)}</p>` : ''}<ol class="news">${r.news.map(x => `<li><div class="n-meta"><span class="n-date">${esc((x.date || '').slice(5))}</span>${x.tag ? `<span class="n-tag">${esc(x.tag)}</span>` : ''}</div><div class="n-body">${esc(x.zh)}${x.url ? ` <a class="n-src" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.source || '来源')} ↗</a>` : ''}</div></li>`).join('')}</ol><div class="n-foot">整理于 ${esc(r.newsUpdated || '')} · 据公开新闻整理的客户沟通要点，点击来源核对 · Curated from public news, click sources to verify</div></div>` : (newsEligible ? '' : `<div class="spot-sec news-sec"><h3><span>近期动态 · 驱动因素</span><span>What moved it</span></h3><p class="spot-note">近期动态目前仅覆盖美国、香港、中国内地、日本与韩国上市公司。<br/>News drivers currently cover US, HK, Mainland China, Japan and Korea listings only.</p></div>`);
+    const m = r.moveReason, mUp = m && ((m.kind === 'day' ? r.changePct : r.ret1w) || 0) >= 0;
+    const moveLine = m ? `<p class="n-take"><b>${m.kind === 'day' ? '单日' : '一周'}${mUp ? '大涨' : '大跌'}${m.kind === 'day' ? '（' + esc(m.day.slice(5)) + '）' : ''}：</b>${m.zh ? `${esc(m.zh)}${m.date ? `（${esc(m.date.slice(5))}）` : ''} <a class="n-src" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.source)} ↗</a>` : '没找到公开原因 · No public reason found'}</p>` : '';
+    const newsList = (r.news || []).length ? `<ol class="news">${r.news.map(x => `<li><div class="n-meta"><span class="n-date">${esc((x.date || '').slice(5))}</span>${x.tag ? `<span class="n-tag">${esc(x.tag)}</span>` : ''}</div><div class="n-body">${esc(x.zh)}${x.url ? ` <a class="n-src" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.source || '来源')} ↗</a>` : ''}</div></li>`).join('')}</ol>` : '<p class="spot-note">近三周没有查到重要的公开新闻。<br/>No material public news found in the past three weeks.</p>';
+    const newsSec = `<div class="spot-sec news-sec"><h3><span>近期动态 · 驱动因素</span><span>What moved it</span></h3>${moveLine}${newsList}<div class="n-foot">${r.newsUpdated ? '查询于 ' + esc(r.newsUpdated) + ' · ' : ''}AI 据公开新闻整理，引用前请点击来源核对 · AI summary of public news, check the source before quoting</div></div>`;
     el.innerHTML = `
       <div class="spot-kicker">聚焦 · Spotlight</div>
       <div class="spot-head">

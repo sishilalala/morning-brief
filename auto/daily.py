@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Daily page build. The repository is public: this file prints counts only, never names.
-usage: daily.py private.json coverage.json out.html [dates.json]"""
-import collections, datetime as dt, html, json, pathlib, re, sys, time, urllib.parse, urllib.request
+usage: daily.py private.json coverage.json out.html [dates.json] [news.json]"""
+import collections, datetime as dt, html, json, os, pathlib, re, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 SITE = pathlib.Path(__file__).resolve().parent / "site"
@@ -49,7 +49,7 @@ def universe(cov, priv):
     return list(seen.values())
 
 
-def build(priv, uni, quotes, now, dates=None):
+def build(priv, uni, quotes, now, dates=None, fx=None):
     at = dt.datetime.fromtimestamp(now, dt.timezone.utc)
     today = (at + dt.timedelta(hours=8)).date()
     start = today - dt.timedelta(days=95)
@@ -79,6 +79,7 @@ def build(priv, uni, quotes, now, dates=None):
         for k in ("nextEarnings", "earningsTime", "fiscalPeriod", "earningsEst"):
             if e.get(k) is not None: r[k] = e[k]
         if o.get("shares"): r["marketCap"] = o["shares"] * q["price"]    # last known share count x latest price
+        if r.get("marketCap") and (fx or {}).get(q["currency"].upper()): r["mcapUsd"] = r["marketCap"] * fx[q["currency"].upper()]
         if (today - D(q["day"])).days > STALE_DAYS:
             r["staleSince"] = q["day"]; stale.append(f"{label} (last {q['day']})")
             for k in ("ret1w", "wkFrom", "wkTo", "change", "changePct"): r.pop(k, None)
@@ -113,11 +114,25 @@ def main():
     now = time.time()
     with ThreadPoolExecutor(3) as ex: quotes = dict(ex.map(fetch, names))
     errors = collections.Counter(q["error"] for q in quotes.values() if "error" in q)
+    cur = {q["currency"].upper() for q in quotes.values() if "error" not in q} - {"USD"}
+    pair = {c: ("GBP" if c == "GBP" else c) + "USD=X" for c in cur}
+    fx = {"USD": 1.0}
+    for c, p in pair.items():
+        x = fetch(p)[1]
+        if "error" not in x: fx[c] = x["price"]
     ok = len(names) - sum(errors.values())
     print(f"prices: {ok} of {len(names)}; errors {dict(errors)}")
     if ok < MIN_OK * len(names): sys.exit("too few prices: keeping the previous page")
     dates = json.loads(pathlib.Path(sys.argv[4]).read_text(encoding="utf-8")) if len(sys.argv) > 4 and pathlib.Path(sys.argv[4]).exists() else None
-    data = build(priv, uni, quotes, now, dates)
+    data = build(priv, uni, quotes, now, dates, fx)
+    if len(sys.argv) > 5:
+        import news
+        f = pathlib.Path(sys.argv[5]); today = D(data["asOfDate"])
+        store = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        store = news.update(data["rows"], store, priv["base"], today)
+        f.write_text(json.dumps(store, ensure_ascii=False), encoding="utf-8")
+        if store.get("weekly"): data["analystAsOf"] = store["weekly"]
+        print("currencies without a rate", len(cur) - len(fx) + 1)
     pathlib.Path(sys.argv[3]).write_text(page(data), encoding="utf-8")
     print(f"rows {len(data['rows'])}, missing {len(data['missing'])}, stale {len(data['stale'])}")
 

@@ -12,7 +12,7 @@ concurrency: daily
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Unlock private inputs
@@ -21,7 +21,7 @@ jobs:
         run: |
           umask 077
           printf '%s\n' "$DATA_KEY" > "$RUNNER_TEMP/k.pem"
-          for f in private coverage gaps; do [ -f auto/$f.enc ] || continue; openssl cms -decrypt -binary -inform DER -in auto/$f.enc -inkey "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/$f.json"; done
+          for f in private coverage gaps news; do [ -f auto/$f.enc ] || continue; openssl cms -decrypt -binary -inform DER -in auto/$f.enc -inkey "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/$f.json"; done
           rm "$RUNNER_TEMP/k.pem"
       - name: Open the earnings calendar
         continue-on-error: true
@@ -39,7 +39,14 @@ jobs:
           python3 auto/dates.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/coverage.json" "$c" "$RUNNER_TEMP/gaps.json" "$RUNNER_TEMP/dates.json"
           openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/gaps.json" -out auto/gaps.enc auto/mac/morning_brief_public.pem
       - name: Build page
-        run: mkdir "$RUNNER_TEMP/plain" && python3 auto/daily.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/plain/index.html" "$RUNNER_TEMP/dates.json"
+        env:
+          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
+          NEWS_LIMIT: "12"
+        run: |
+          mkdir "$RUNNER_TEMP/plain"
+          python3 auto/daily.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/plain/index.html" "$RUNNER_TEMP/dates.json" "$RUNNER_TEMP/news.json"
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/news.json" -out auto/news.enc auto/mac/morning_brief_public.pem
+          if [ -f auto/qa.pem ]; then openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/plain/index.html" -out auto/qa.enc auto/qa.pem; fi
       - name: Lock page
         env:
           STATICRYPT_PASSWORD: ${{ secrets.BRIEF_PASSWORD }}
@@ -49,6 +56,6 @@ jobs:
           mkdir -p public && cp "$RUNNER_TEMP/locked/index.html" public/index.html   # Cloudflare Pages publishes only public/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/index.html auto/gaps.enc
+          git add public/index.html auto/*.enc
           git commit -qm "Refresh $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull -q --rebase && git push -q
