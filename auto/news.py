@@ -11,7 +11,8 @@ TAGS = ("财报", "业务", "监管", "分析师", "宏观", "交易", "其他")
 JUNK = ["-robinhood.com", "-tickernerd.com", "-coincodex.com", "-walletinvestor.com", "-macrotrends.net", "-newsnow.com", "-newsnow.co.uk",
         "-reddit.com", "-x.com", "-twitter.com", "-facebook.com", "-youtube.com", "-tickeron.com", "-stockanalysis.com", "-morfit.com", "-edgetick.com", "-gurufocus.com",
         "-usmarketstoday.com", "-bstockb.com", "-stocktradersdaily.com", "-modfn.com", "-quantisnow.com", "-fastgraphs.com", "-worldattention.com",
-        "-24topnews.com", "-tokenheart.ai", "-callisto.ventures", "-marketbeat.com", "-wallsti.com", "-quiverquant.com", "-zacks.com", "-simplywall.st"]
+        "-24topnews.com", "-tokenheart.ai", "-callisto.ventures", "-marketbeat.com", "-wallsti.com", "-quiverquant.com", "-zacks.com", "-simplywall.st",
+        "-fxleaders.com", "-gate.com", "-mlq.ai", "-cryptobriefing.com", "-newtimespace.com", "-techshotsapp.com", "-barchart.com", "-robrief.com", "-stocktitan.net"]
 PACE = [threading.Lock(), 0.0]      # the account allows one request a second
 D = dt.date.fromisoformat
 DEBUG = []                      # trial only: saved encrypted, never printed
@@ -33,8 +34,8 @@ def ask(r, kind, today, model=None):
     goal = ("Search for why the share price moved, then for other material news." if kind != "weekly" else "Search for material news from the past week.")
     prompt = f"""Company: {r['shortName']} (ticker {r['symbol']}). Today is {today}. {move}
 {goal} Prefer company announcements, filings, Reuters, WSJ, Bloomberg, CNBC, FT and major local financial press over stock-commentary sites.
-Rules: use only the search results. Only news about this company, or a sector or macro event a source ties to this company. Ignore pages dated before {since}, price-prediction pages and automatic stock-summary pages and pages that only list average price targets or ratings.
-Never guess a cause: fill "reason" only if a source says the news drove the share price or it is clearly dated company news that a source links to the move; otherwise null.
+Rules: use only the search results. Only news about this company, or a sector or macro event a source ties to this company. Ignore pages dated before {since}, pages retelling an event that itself happened before {since}, price-prediction pages and automatic stock-summary pages and pages that only list average price targets or ratings.
+Never guess a cause: fill "reason" only if a source says the news drove the share price or it is clearly dated company news that a source links to the move; otherwise null. The reason must explain the direction of the move; do not add that nothing else happened.
 Write in plain Simplified Chinese in your own words, never copying sentences; keep company names, tickers, guidance, consensus, Y/Y in English; one sentence each, at most 60 characters.
 Reply with only this JSON: {{"reason": string or null, "reason_url": url of its source or null, "items": [{{"url": exact url from the search results, "tag": one of {'/'.join(TAGS)}, "zh": sentence}}]}} with at most {5 if kind != 'weekly' else 3} items, most important first, empty list if nothing material."""
     body = {"model": model or MODELS[0], "input": prompt, "max_output_tokens": 8000, "reasoning": {"effort": "low"},
@@ -61,6 +62,7 @@ Reply with only this JSON: {{"reason": string or null, "reason_url": url of its 
     a = json.loads(m[0])
     def dated(u):                                       # date and address come from the search result, never from the model
         d = str((found.get(u) or {}).get("date") or "")[:10]
+        if re.search(r"/quotes?[/?.]|/quote_", u or ""): return None
         return d if re.fullmatch(r"\d{4}-\d\d-\d\d", d) and since <= D(d) <= today + dt.timedelta(days=1) else None
     site = lambda u: re.sub(r"^www\.", "", u.split("/")[2])
     items = [{"date": dated(i["url"]), "tag": i.get("tag") if i.get("tag") in TAGS else "其他", "zh": str(i["zh"])[:120], "source": site(i["url"]), "url": i["url"]}

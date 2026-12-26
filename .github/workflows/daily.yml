@@ -41,8 +41,6 @@ jobs:
       - name: Build page
         env:
           PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
-          NEWS_LIMIT: "16"
-          NEWS_MODEL: "perplexity/glm-5.3-flash,openai/gpt-6-luna"
         run: |
           export NEWS_DEBUG="$RUNNER_TEMP/debug.json"
           mkdir "$RUNNER_TEMP/plain"
