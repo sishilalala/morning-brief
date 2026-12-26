@@ -75,8 +75,12 @@ Reply with only this JSON: {{"reason": string or null, "reason_url": url of its 
 def update(rows, store, base, today):
     """store: {"weekly": date, "co": {symbol: {...}}}. Returns it updated; rows get their news fields."""
     co, start = store.setdefault("co", {}), not store.get("weekly")
+    bad = lambda src: any(src == b[1:] or src.endswith("." + b[1:]) for b in JUNK)
+    for c in co.values():                               # the block list also applies to what was saved before
+        c["items"] = [i for i in c.get("items", []) if not bad(i["source"])]
+        if c.get("reason") and bad(c["reason"]["source"]): c.pop("reason"); c.pop("moveDay", None)
     last = D(store["weekly"]) if not start else None
-    weekly = start or ((today - last).days >= 6 and today.weekday() == 0) or (today - last).days >= 8
+    weekly = start or ((today - last).days >= 1 and today.weekday() == 0) or (today - last).days >= 8
     jobs = []
     for r in rows:
         s, c = r["symbol"], co.get(r["symbol"], {})
@@ -84,7 +88,7 @@ def update(rows, store, base, today):
         r["mover"] = k
         fresh = c.get("moveDay") == day if k == "day" else bool(c.get("moveDay")) and (D(day) - D(c["moveDay"])).days < 5
         if k and not fresh: jobs.append((r, k))
-        elif weekly and not r.get("staleSince"): jobs.append((r, "weekly"))
+        elif (weekly or not c.get("asked")) and not r.get("staleSince"): jobs.append((r, "weekly"))
     size = lambda j: max(abs(j[0].get("changePct") or 0), abs(j[0].get("ret1w") or 0) / 2)
     movers = sorted([j for j in jobs if j[1] != "weekly"], key=size, reverse=True)
     jobs = movers[:MAX_MOVERS] + [j for j in jobs if j[1] == "weekly"]
@@ -95,7 +99,9 @@ def update(rows, store, base, today):
     def one(j):
         r, k = j
         if spent[0] >= MAX_COST or failed.get("stop"): n["skipped"] += 1; return
-        try: a, c = ask(r, k, today, MODELS[jobs.index(j) % len(MODELS)])
+        try:
+            try: a, c = ask(r, k, today, MODELS[jobs.index(j) % len(MODELS)])
+            except ValueError: a, c = ask(r, k, today)   # an unreadable answer gets one more try
         except Exception as e:
             e = "HTTP %s" % e.code if hasattr(e, "code") else type(e).__name__
             with lock:
@@ -116,7 +122,7 @@ def update(rows, store, base, today):
     print(f"news: movers {sum(bool(r.get('mover')) for r in rows)}, lookups {n}, failed {failed}, cost ${spent[0]:.4f}, weekly as of {store.get('weekly')}")
     for r in rows:
         c, b = co.get(r["symbol"], {}), base.get(r["symbol"], {})
-        old = [i for i in b.get("news", []) if i["url"] not in {x["url"] for x in c.get("items", [])}]
+        old = [] if c.get("asked") else b.get("news", [])       # the December snapshot, only until a first lookup
         keep = [i for i in c.get("items", []) + old if i.get("date") and (today - D(i["date"][:10])).days <= 21]
         c["items"] = [i for i in c.get("items", []) if (today - D(i["date"][:10])).days <= 21]
         for k in ("news", "newsTakeaway", "newsUpdated"): r.pop(k, None)
