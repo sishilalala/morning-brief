@@ -81,6 +81,19 @@
     $('#asof').textContent = `数据快照 · Snapshot ${t} (SGT) · ${d.rows.length} 家公司 companies`;
     const zd = x => { const t = new Date(x + 'T00:00:00'); return `${t.getMonth() + 1}月${t.getDate()}日`; }, ed = x => { const t = new Date(x + 'T00:00:00'); return `${EN_MON[t.getMonth()].slice(0, 3)} ${t.getDate()}`; };
     $('#refresh-line').textContent = `股价每个工作日早上自动更新 · 财报日历截至 ${zd(d.calendarAsOf)}，新闻每周一全部更新（上次 ${zd(d.analystAsOf)}），大涨大跌的公司当天更新 · Prices refresh weekday mornings; calendar as of ${ed(d.calendarAsOf)}, news refreshed weekly (last ${ed(d.analystAsOf)}), big movers daily`;
+    if (d.api) {
+      const usd = '$' + Math.max(0, d.api.left).toFixed(2);
+      $('#refresh-line').textContent += ` · Perplexity API 余额约 ${usd}（估算）`;
+      if (d.api.low || d.api.blocked) {
+        const w = document.createElement('p');
+        w.id = 'api-warning';
+        w.style.cssText = 'margin:10px 0 0;padding:10px 14px;border:1.5px solid #b3362b;border-radius:4px;background:#fbeae7;color:#8f2219;font-weight:600;font-size:14px';
+        w.append(d.api.blocked ? 'Perplexity API 拒绝了请求，余额可能已用完，新闻暂停更新。' : `Perplexity API 余额约 ${usd}，已低于 $10，请充值。`);
+        const l = document.createElement('a');
+        l.href = 'https://console.perplexity.ai/project/billing'; l.target = '_blank'; l.rel = 'noopener'; l.textContent = ' 去充值 ↗'; l.style.color = 'inherit';
+        w.append(l); $('#refresh-line').after(w);
+      }
+    }
     $('#foot-generated').textContent = `生成于 · Generated ${gen.toLocaleString('en-GB', { timeZone: 'Asia/Singapore', dateStyle: 'medium', timeStyle: 'short' })} SGT`;
   }
 

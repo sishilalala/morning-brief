@@ -84,6 +84,7 @@ def main():
             elif web and future(b.get("nextEarnings")): got = ("web", from_base)
         n[got[0] if got else "none"] += 1
         if got: items[s] = {"nextEarnings": got[1]["date"], "earningsTime": got[1].get("time"), "fiscalPeriod": got[1].get("period"), "earningsEst": got[0] != "official"}
+    gaps["_spent"] = gaps.get("_spent", 0.0) + cost
     pathlib.Path(sys.argv[4]).write_text(json.dumps(gaps), encoding="utf-8")
     pathlib.Path(sys.argv[5]).write_text(json.dumps({"asOf": as_of, "items": items}), encoding="utf-8")
     print("dates:", n, "| calendar as of", as_of, "| API lookups", calls, "cost $%.4f" % cost, "failed", failed, "| covered but not in calendar", sum(u["symbol"] not in cal for u in daily.universe(cov, priv)) if cal else "-")

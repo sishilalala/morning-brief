@@ -41,6 +41,7 @@ jobs:
       - name: Build page
         env:
           PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
+          API_BALANCE: ${{ secrets.API_BALANCE }}
         run: |
           mkdir "$RUNNER_TEMP/plain"
           python3 auto/daily.py "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/plain/index.html" "$RUNNER_TEMP/dates.json" "$RUNNER_TEMP/news.json"

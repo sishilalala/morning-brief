@@ -130,6 +130,8 @@ def main():
         f = pathlib.Path(sys.argv[5]); today = D(data["asOfDate"])
         store = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
         store = news.update(data["rows"], store, priv["base"], today)
+        g = f.with_name("gaps.json"); g = json.loads(g.read_text(encoding="utf-8")) if g.exists() else {}
+        data["api"] = news.ledger(store, g.get("_spent", 0.0))
         f.write_text(json.dumps(store, ensure_ascii=False), encoding="utf-8")
         if store.get("weekly"): data["analystAsOf"] = store["weekly"]
         print("currencies without a rate", len(cur) - len(fx) + 1)

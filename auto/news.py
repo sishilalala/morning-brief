@@ -13,6 +13,7 @@ JUNK = ["-robinhood.com", "-tickernerd.com", "-coincodex.com", "-walletinvestor.
         "-usmarketstoday.com", "-bstockb.com", "-stocktradersdaily.com", "-modfn.com", "-quantisnow.com", "-fastgraphs.com", "-worldattention.com",
         "-24topnews.com", "-tokenheart.ai", "-callisto.ventures", "-marketbeat.com", "-wallsti.com", "-quiverquant.com", "-zacks.com", "-simplywall.st",
         "-fxleaders.com", "-gate.com", "-mlq.ai", "-cryptobriefing.com", "-newtimespace.com", "-techshotsapp.com", "-barchart.com", "-robrief.com", "-stocktitan.net"]
+BILLED = [0.0]                       # everything charged this run, unreadable answers included
 PACE = [threading.Lock(), 0.0]      # the account allows one request a second
 D = dt.date.fromisoformat
 
@@ -52,6 +53,7 @@ Reply with only this JSON: {{"reason": string or null, "reason_url": url of its 
             if e.code != 429 or n == 4: raise
             time.sleep(min(60, float(e.headers.get("Retry-After") or 0) or 8 * 2 ** n))
     cost = ((x.get("usage") or {}).get("cost") or {}).get("total_cost") or 0
+    with PACE[0]: BILLED[0] += cost
     found = {i["url"]: i for o in x.get("output", []) if o.get("type") == "search_results" for i in o.get("results", []) if i.get("url")}
     text = " ".join(c.get("text", "") for o in x.get("output", []) if o.get("type") == "message" for c in o.get("content", []))
     m = re.search(r"\{.*\}", text, re.S)
@@ -115,6 +117,9 @@ def update(rows, store, base, today):
         with ThreadPoolExecutor(6) as ex: list(ex.map(one, jobs))
         done = n["weekly"] + n["day"] + n["week"]
         if weekly and not limit and done >= 0.8 * len(jobs): store["weekly"] = str(today)
+    store["spent"] = store.get("spent", 0.0) + BILLED[0]
+    if failed.get("stop"): store["blocked"] = True
+    elif n["day"] + n["week"] + n["weekly"]: store["blocked"] = False
     print(f"news: movers {sum(bool(r.get('mover')) for r in rows)}, lookups {n}, failed {failed}, cost ${spent[0]:.4f}, weekly as of {store.get('weekly')}")
     for r in rows:
         c, b = co.get(r["symbol"], {}), base.get(r["symbol"], {})
@@ -128,3 +133,17 @@ def update(rows, store, base, today):
             x = c.get("reason")
             r["moveReason"] = {"kind": r["mover"], "day": c["moveDay"], **(x or {})}
     return store
+
+
+LOW = 10.0
+
+
+def ledger(store, other_spent):
+    """Estimated API balance: the last balance the owner read off the billing page, minus what has been charged since.
+    Perplexity offers no way to read the balance. A new value in the API_BALANCE secret restarts the count."""
+    total, given = store.get("spent", 0.0) + other_spent, (os.environ.get("API_BALANCE") or "").strip().lstrip("$")
+    if not re.fullmatch(r"\d+(\.\d+)?", given): return None
+    if (store.get("ledger") or {}).get("given") != given: store["ledger"] = {"given": given, "base": total - BILLED[0]}
+    left = float(given) - (total - store["ledger"]["base"])
+    print("API balance estimate:", "LOW" if left < LOW else "fine")
+    return {"left": round(left, 2), "low": left < LOW, "blocked": bool(store.get("blocked"))}
