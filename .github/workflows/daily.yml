@@ -28,7 +28,7 @@ jobs:
         env:
           STATICRYPT_PASSWORD: ${{ secrets.CALENDAR_PASSWORD }}
         run: |
-          curl -sSf --retry 3 -o "$RUNNER_TEMP/calendar.html" https://raw.githubusercontent.com/sishilalala/earnings-calendar/main/index.html
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/calendar.html" https://sshi-ec.pages.dev/
           bash auto/unlock.sh "$RUNNER_TEMP/calendar.html" "$RUNNER_TEMP/open"
       - name: Earnings dates
         continue-on-error: true

@@ -17,16 +17,23 @@ def future(d):
 
 def read_calendar(path):
     s = pathlib.Path(path).read_text(encoding="utf-8")
-    m = re.search(r"window\.DASHBOARD\s*=\s*", s)
+    m = re.search(r"window\.ECC_DATA\s*=\s*", s)
     d = json.JSONDecoder().raw_decode(s, m.end())[0]
     out = {}
     for c in d["companies"]:
-        e = c.get("nextEvent") or {}
-        t = re.search(r"\b\d\d:\d\d\b", e.get("time") or "")
-        out[c["ticker"]] = {"date": (e.get("date") or "")[:10], "time": t[0] + " ET" if t else None, "period": e.get("fiscalPeriod"),
-                            "official": str(e.get("dateStatus") or "").lower().startswith(("official", "confirmed"))}
-    if len(out) < 100: raise ValueError("calendar looks incomplete")
-    return d["meta"]["asOfDate"][:10], out
+        e = c.get("next") or {}
+        t = re.search(r"\b\d\d:\d\d\b", str(e.get("time") or ""))
+        out[c["ticker"]] = {"date": (e.get("date") or "")[:10], "time": t[0] + " ET" if t else None,
+                            "official": str(e.get("status") or "").lower().startswith(("confirmed", "official"))}
+    if len(out) < 100 or not any(future(v["date"]) for v in out.values()): raise ValueError("calendar looks incomplete")
+    return d["meta"]["asOf"][:10], out
+
+
+def period(c, b):
+    """The new calendar has no fiscal period: keep the known label only when it is clearly the same report."""
+    try: near = abs((dt.date.fromisoformat(c["date"]) - dt.date.fromisoformat(b["nextEarnings"])).days) <= 30
+    except (KeyError, TypeError, ValueError): return None
+    return b.get("fiscalPeriod") if near else None
 
 
 def ask(symbol, name):
@@ -52,7 +59,9 @@ def main():
         except Exception as e: print("calendar not usable:", type(e).__name__)
     items, n, calls, cost, failed = {}, {"official": 0, "calendar": 0, "snapshot": 0, "api": 0, "web": 0, "none": 0}, 0, 0.0, {}
     for u in daily.universe(cov, priv):
-        s = u["symbol"]; b = priv["base"].get(s, {}); c = cal.get(s, {}); web = b.get("dateSrc") == "web"
+        s = u["symbol"]; b = priv["base"].get(s, {}); c = dict(cal.get(s, {}));
+        if c: c["period"] = period(c, b)
+        web = b.get("dateSrc") == "web"
         from_base = {"date": b.get("nextEarnings"), "time": b.get("earningsTime"), "period": b.get("fiscalPeriod")}
         got = None
         if c.get("official") and future(c["date"]): got = ("official", c)
@@ -77,7 +86,7 @@ def main():
         if got: items[s] = {"nextEarnings": got[1]["date"], "earningsTime": got[1].get("time"), "fiscalPeriod": got[1].get("period"), "earningsEst": got[0] != "official"}
     pathlib.Path(sys.argv[4]).write_text(json.dumps(gaps), encoding="utf-8")
     pathlib.Path(sys.argv[5]).write_text(json.dumps({"asOf": as_of, "items": items}), encoding="utf-8")
-    print("dates:", n, "| calendar as of", as_of, "| API lookups", calls, "cost $%.4f" % cost, "failed", failed)
+    print("dates:", n, "| calendar as of", as_of, "| API lookups", calls, "cost $%.4f" % cost, "failed", failed, "| covered but not in calendar", sum(u["symbol"] not in cal for u in daily.universe(cov, priv)) if cal else "-")
 
 
 if __name__ == "__main__":
